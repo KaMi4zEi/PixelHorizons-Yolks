@@ -82,6 +82,9 @@ jobs:
       - name: Smoke tests
         if: steps.inputs.outputs.changed == 'true'
         run: bash tests/smoke.sh "${{ matrix.tag }}" "${{ matrix.version }}"
+      - name: Deployment integration tests
+        if: steps.inputs.outputs.changed == 'true'
+        run: bash tests/integration.sh "${{ matrix.tag }}"
       - name: Trivy vulnerability report
         if: steps.inputs.outputs.changed == 'true'
         uses: aquasecurity/trivy-action@0.33.1
