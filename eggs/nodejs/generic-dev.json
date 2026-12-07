@@ -1,0 +1,133 @@
+{
+    "_comment": "PixelHorizons development egg; not yet validated.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "name": "PixelHorizons Node.js Generic - DEV",
+    "author": "contact@pixelhorizons.fr",
+    "description": "Generic Node.js runtime with optional Git deployment or manual uploads.",
+    "features": null,
+    "docker_images": {
+        "Nodejs 26": "ghcr.io/kami4zei/pixelhorizons-yolks:nodejs_26-dev",
+        "Nodejs 24": "ghcr.io/kami4zei/pixelhorizons-yolks:nodejs_24-dev",
+        "Nodejs 22": "ghcr.io/kami4zei/pixelhorizons-yolks:nodejs_22-dev"
+    },
+    "file_denylist": [],
+    "startup": "set -e; if [[ -d .git ]] && [[ \"${AUTO_UPDATE:-0}\" == \"1\" ]]; then /usr/local/bin/pixelhorizons-git-pull; fi; if [[ -n ${NODE_PACKAGES} ]]; then /usr/local/bin/npm install ${NODE_PACKAGES}; fi; if [[ -n ${UNNODE_PACKAGES} ]]; then /usr/local/bin/npm uninstall ${UNNODE_PACKAGES}; fi; if [[ -f /home/container/package.json ]]; then /usr/local/bin/npm install; fi; case \"${MAIN_FILE}\" in *.js|*.mjs|*.cjs) exec /usr/local/bin/node \"/home/container/${MAIN_FILE}\" ${NODE_ARGS} ;; *.ts|*.mts|*.cts) if [[ ! -x /home/container/node_modules/.bin/ts-node ]]; then echo \"Missing local ts-node. Declare TypeScript dependencies in package.json.\" >&2; exit 1; fi; if [[ \"${MAIN_FILE}\" == *.cts ]]; then exec /home/container/node_modules/.bin/ts-node \"/home/container/${MAIN_FILE}\" ${NODE_ARGS}; else exec /home/container/node_modules/.bin/ts-node --esm \"/home/container/${MAIN_FILE}\" ${NODE_ARGS}; fi ;; *) echo \"Unsupported main file extension.\" >&2; exit 1 ;; esac",
+    "config": {
+        "files": "{}",
+        "startup": "{\"done\":[]}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\nset -euo pipefail\ncd /mnt/server\nif [[ \"${USER_UPLOAD:-0}\" == 1 || \"${USER_UPLOAD:-0}\" == true || -z \"${GIT_ADDRESS:-}\" ]]; then\n    echo \"Manual deployment: no Git operation.\"\n    exit 0\nfi\nurl=\"$GIT_ADDRESS\"\nexport GIT_TERMINAL_PROMPT=0\nexport GIT_CONFIG_COUNT=1\nexport GIT_CONFIG_KEY_0=credential.helper\nexport GIT_CONFIG_VALUE_0=\nif [[ -n \"${USERNAME:-}\" || -n \"${ACCESS_TOKEN:-}\" ]]; then\n    askpass=$(mktemp)\n    trap 'rm -f \"$askpass\"' EXIT\n    cat > \"$askpass\" <<'ASKPASS'\n#!/bin/bash\ncase \"$1\" in\n    *Username*) printf '%s\\n' \"${USERNAME:-}\" ;;\n    *) printf '%s\\n' \"${ACCESS_TOKEN:-}\" ;;\nesac\nASKPASS\n    chmod 700 \"$askpass\"\n    export GIT_ASKPASS=\"$askpass\"\nfi\nif [[ -d .git ]]; then\n    origin=$(git remote get-url origin)\n    if [[ \"${origin%.git}\" != \"${url%.git}\" ]]; then\n        echo \"Existing repository does not match configured URL.\" >&2\n        exit 1\n    fi\n    if [[ -n \"${BRANCH:-}\" && \"$(git branch --show-current)\" != \"$BRANCH\" ]]; then\n        echo \"Existing branch does not match configured branch.\" >&2\n        exit 1\n    fi\n    git pull --ff-only\nelif [[ -z \"$(ls -A)\" ]]; then\n    args=()\n    if [[ -n \"${BRANCH:-}\" ]]; then args+=(--single-branch --branch \"$BRANCH\"); fi\n    git clone \"${args[@]}\" -- \"$url\" .\nelse\n    echo \"Non-empty directory without Git repository; files preserved.\" >&2\n    exit 1\nfi\necho \"Installation complete. npm dependencies are installed at startup.\"\n",
+            "container": "ghcr.io/kami4zei/pixelhorizons-yolks:installer_git-dev",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Git Repo Address",
+            "env_variable": "GIT_ADDRESS",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Git repository URL (optional).",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Install Branch",
+            "env_variable": "BRANCH",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Branch to install.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "User Uploaded Files",
+            "env_variable": "USER_UPLOAD",
+            "default_value": "0",
+            "rules": "required|boolean",
+            "description": "Skip Git installation when enabled.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Auto Update",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "0",
+            "rules": "required|boolean",
+            "description": "Pull Git updates on startup.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Additional Node packages",
+            "env_variable": "NODE_PACKAGES",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Space-separated npm packages to install.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Git Username",
+            "env_variable": "USERNAME",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Git authentication username.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Git Access Token",
+            "env_variable": "ACCESS_TOKEN",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Git authentication token.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Uninstall Node packages",
+            "env_variable": "UNNODE_PACKAGES",
+            "default_value": "",
+            "rules": "nullable|string",
+            "description": "Space-separated npm packages to uninstall.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Main file",
+            "env_variable": "MAIN_FILE",
+            "default_value": "index.js",
+            "rules": "required|string|max:16",
+            "description": "JavaScript or TypeScript entry file.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        },
+        {
+            "name": "Additional Arguments.",
+            "env_variable": "NODE_ARGS",
+            "default_value": "",
+            "rules": "nullable|string|max:64",
+            "description": "Arguments passed to the application.",
+            "user_viewable": true,
+            "user_editable": true,
+            "field_type": "text"
+        }
+    ]
+}
