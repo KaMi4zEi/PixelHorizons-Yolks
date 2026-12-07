@@ -1,5 +1,8 @@
 name: Build and publish Yolks
 on:
+  push:
+    branches: [development]
+    paths: ['.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -16,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || vars.YOLKS_AUTOMATION_ENABLED == 'true'
+    if: (github.ref == 'refs/heads/development' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.YOLKS_AUTOMATION_ENABLED == 'true'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -109,7 +112,7 @@ jobs:
           retention-days: 2
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)
+    if: (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)) || (github.ref == 'refs/heads/development' && (github.event_name == 'push' || inputs.publish == true))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -129,6 +132,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          suffix=""
+          if [[ "$GITHUB_REF" == refs/heads/development ]]; then suffix=-dev; fi
           shopt -s nullglob
           archives=(candidates/candidate-*/candidate.tar.gz)
           echo "published=false" >> "$GITHUB_OUTPUT"
@@ -137,11 +142,11 @@ jobs:
             tag=$(basename "$(dirname "$archive")")
             tag=${tag#candidate-}
             gzip -dc "$archive" | docker load
-            immutable="$tag-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            immutable="$tag$suffix-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             docker tag "candidate:$tag" "$IMAGE:$immutable"
             docker push "$IMAGE:$immutable"
-            docker tag "candidate:$tag" "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
+            docker tag "candidate:$tag" "$IMAGE:$tag$suffix"
+            docker push "$IMAGE:$tag$suffix"
           done
           echo "published=true" >> "$GITHUB_OUTPUT"
   notify:
