@@ -1,0 +1,9 @@
+{
+  "name": "pixelhorizons-git-dev-test",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "dayjs": "1.11.23"
+  }
+}
