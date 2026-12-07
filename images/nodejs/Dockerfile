@@ -7,5 +7,6 @@ ENV USER=container HOME=/home/container
 WORKDIR /home/container
 STOPSIGNAL SIGINT
 COPY --chmod=755 images/nodejs/entrypoint.sh /entrypoint.sh
+COPY --chmod=755 scripts/git-pull.sh /usr/local/bin/pixelhorizons-git-pull
 ENTRYPOINT ["/usr/bin/tini","-g","--"]
 CMD ["/entrypoint.sh"]
