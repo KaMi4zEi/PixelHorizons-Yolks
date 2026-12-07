@@ -70,7 +70,7 @@ startup=$(python3 -c 'import json; print(json.load(open("eggs/nodejs/generic.jso
 run_project() {
     docker run --rm --user "$(id -u):$(id -g)" \
         -e HOME=/home/container -e "STARTUP=$startup" \
-        -e AUTO_UPDATE=0 -e MAIN_FILE=index.js \
+        -e AUTO_UPDATE=0 -e MAIN_FILE="${MAIN_FILE:-index.js}" \
         -e NODE_PACKAGES= -e UNNODE_PACKAGES= -e NODE_ARGS= \
         -e npm_config_audit=false -e npm_config_fund=false \
         -v "$tmp/project:/home/container" "$image"
@@ -81,4 +81,17 @@ test -e "$tmp/project/node_modules/yolks-local-test"
 test -f "$tmp/project/package-lock.json"
 output=$(run_project)
 grep -qx local-dependency-ok <<< "$output"
+# Exercise local TypeScript dependencies in both module modes.
+cat > "$tmp/project/package.json" <<'JSON'
+{"name":"yolks-typescript-test","version":"1.0.0","private":true,"type":"module","devDependencies":{"typescript":"5.9.3","ts-node":"10.9.2","@types/node":"^22.0.0"}}
+JSON
+cat > "$tmp/project/tsconfig.json" <<'JSON'
+{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext","target":"ES2022","strict":true}}
+JSON
+printf 'const result: string = "typescript-esm-ok"; console.log(result);\n' > "$tmp/project/index.mts"
+output=$(MAIN_FILE=index.mts run_project)
+grep -qx typescript-esm-ok <<< "$output"
+printf 'const result: string = "typescript-cjs-ok"; console.log(result);\n' > "$tmp/project/index.cts"
+output=$(MAIN_FILE=index.cts run_project)
+grep -qx typescript-cjs-ok <<< "$output"
 echo "Runtime integration tests passed"
