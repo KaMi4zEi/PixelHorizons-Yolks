@@ -93,7 +93,7 @@ jobs:
         run: bash tests/native-and-stop.sh "${{ matrix.tag }}"
       - name: Trivy vulnerability report
         if: steps.inputs.outputs.changed == 'true'
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: candidate:${{ matrix.tag }}
           format: table
