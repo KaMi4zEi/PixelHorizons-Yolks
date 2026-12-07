@@ -1,0 +1,11 @@
+const {execFileSync} = require('node:child_process');
+const path = require('node:path');
+const root = execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim();
+const semver = require(path.join(root,'npm','node_modules','semver'));
+const metadata = JSON.parse(execFileSync('npm',['view','npm@*','version','engines','--json'],{encoding:'utf8',maxBuffer:32*1024*1024}));
+const candidates = (Array.isArray(metadata)?metadata:[metadata]).filter(x=>semver.valid(x.version)&&!semver.prerelease(x.version)&&x.engines?.node&&semver.satisfies(process.version,x.engines.node)).sort((a,b)=>semver.rcompare(a.version,b.version));
+if(!candidates.length) throw Error('No compatible stable npm release found');
+const version=candidates[0].version;
+console.log('Compatible npm:',version);
+execFileSync('npm',['install','--global','npm@'+version],{stdio:'inherit'});
+execFileSync('npm',['--version'],{stdio:'inherit'});
