@@ -1,0 +1,84 @@
+#!/bin/bash
+set -euo pipefail
+
+tag=$1
+image="candidate:$tag"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [[ "$tag" == installer_git ]]; then
+    git init --initial-branch=main "$tmp/source"
+    git -C "$tmp/source" config user.name "Yolks CI"
+    git -C "$tmp/source" config user.email "ci@example.invalid"
+    printf 'first\n' > "$tmp/source/index.js"
+    git -C "$tmp/source" add index.js
+    git -C "$tmp/source" commit -m initial
+    git -C "$tmp/source" checkout -b alternate
+    printf 'alternate\n' > "$tmp/source/index.js"
+    git -C "$tmp/source" commit -am alternate
+    git -C "$tmp/source" checkout main
+
+    mkdir -p "$tmp"/{manual,empty,clone,branch,occupied,failed}
+    printf 'preserve\n' > "$tmp/occupied/keep.txt"
+    installer() {
+        local target=$1
+        shift
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$tmp/$target:/mnt/server" \
+            -v "$tmp/source:/fixture:ro" \
+            -v "$PWD/scripts/install.sh:/install.sh:ro" \
+            "$@" "$image" bash /install.sh
+    }
+
+    installer manual -e USER_UPLOAD=1 -e GIT_ADDRESS=/nonexistent
+    installer empty -e USER_UPLOAD=0
+    test -z "$(ls -A "$tmp/manual")"
+    test -z "$(ls -A "$tmp/empty")"
+    installer clone -e GIT_ADDRESS=/fixture
+    grep -qx first "$tmp/clone/index.js"
+    installer branch -e GIT_ADDRESS=/fixture -e BRANCH=alternate
+    grep -qx alternate "$tmp/branch/index.js"
+    printf 'second\n' > "$tmp/source/index.js"
+    git -C "$tmp/source" commit -am update
+    installer clone -e GIT_ADDRESS=/fixture
+    grep -qx second "$tmp/clone/index.js"
+    if installer occupied -e GIT_ADDRESS=/fixture; then
+        echo "Expected non-empty directory to be rejected" >&2
+        exit 1
+    fi
+    grep -qx preserve "$tmp/occupied/keep.txt"
+    if installer failed -e GIT_ADDRESS=/nonexistent; then
+        echo "Expected invalid repository to fail" >&2
+        exit 1
+    fi
+    echo "Installer integration tests passed"
+    exit 0
+fi
+
+mkdir -p "$tmp/project/dependency"
+cat > "$tmp/project/dependency/package.json" <<'JSON'
+{"name":"yolks-local-test","version":"1.0.0","main":"index.js"}
+JSON
+printf 'module.exports = "local-dependency-ok";\n' > "$tmp/project/dependency/index.js"
+cat > "$tmp/project/package.json" <<'JSON'
+{"name":"yolks-smoke-test","version":"1.0.0","private":true,"dependencies":{"yolks-local-test":"file:./dependency"}}
+JSON
+cat > "$tmp/project/index.js" <<'JS'
+console.log(require("yolks-local-test"));
+JS
+startup=$(python3 -c 'import json; print(json.load(open("eggs/nodejs/generic.json"))["startup"])')
+run_project() {
+    docker run --rm --user "$(id -u):$(id -g)" \
+        -e HOME=/home/container -e "STARTUP=$startup" \
+        -e AUTO_UPDATE=0 -e MAIN_FILE=index.js \
+        -e NODE_PACKAGES= -e UNNODE_PACKAGES= -e NODE_ARGS= \
+        -e npm_config_audit=false -e npm_config_fund=false \
+        -v "$tmp/project:/home/container" "$image"
+}
+output=$(run_project)
+grep -qx local-dependency-ok <<< "$output"
+test -e "$tmp/project/node_modules/yolks-local-test"
+test -f "$tmp/project/package-lock.json"
+output=$(run_project)
+grep -qx local-dependency-ok <<< "$output"
+echo "Runtime integration tests passed"
