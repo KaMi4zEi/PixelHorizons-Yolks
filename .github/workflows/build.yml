@@ -1,0 +1,144 @@
+name: Build and publish Yolks
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish validated images to GHCR
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 */6 * * *'
+    - cron: '37 3 * * 0'
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: yolks-maintenance
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.YOLKS_AUTOMATION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: nodejs_22
+            version: '22'
+            dockerfile: images/nodejs/Dockerfile
+            base: node:22-trixie-slim
+          - tag: nodejs_24
+            version: '24'
+            dockerfile: images/nodejs/Dockerfile
+            base: node:24-trixie-slim
+          - tag: nodejs_26
+            version: '26'
+            dockerfile: images/nodejs/Dockerfile
+            base: node:26-trixie-slim
+          - tag: installer_git
+            version: ''
+            dockerfile: images/installers/git/Dockerfile
+            base: debian:trixie-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine input fingerprint
+        id: inputs
+        env:
+          BASE: ${{ matrix.base }}
+          TAG: ${{ matrix.tag }}
+          VERSION: ${{ matrix.version }}
+          IMAGE: ghcr.io/kami4zei/pixelhorizons-yolks
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          docker pull "$BASE"
+          base_id=$(docker image inspect "$BASE" --format '{{.Id}}')
+          npm_metadata=none
+          if [[ -n "$VERSION" ]]; then
+            npm_metadata=$(docker run --rm "$BASE" npm view 'npm@*' version engines --json | sha256sum | cut -d' ' -f1)
+          fi
+          fingerprint=$(printf '%s\n' "$base_id" "$npm_metadata" "$(git rev-parse HEAD)" | sha256sum | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          changed=true
+          if [[ "$EVENT" == schedule && "$SCHEDULE" != '37 3 * * 0' ]]; then
+            if docker pull "$IMAGE:$TAG"; then
+              previous=$(docker image inspect "$IMAGE:$TAG" --format '{{index .Config.Labels "fr.pixelhorizons.inputs"}}')
+              if [[ "$previous" == "$fingerprint" ]]; then changed=false; fi
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Build candidate
+        if: steps.inputs.outputs.changed == 'true'
+        env:
+          TAG: ${{ matrix.tag }}
+          VERSION: ${{ matrix.version }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          FINGERPRINT: ${{ steps.inputs.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$VERSION" ]]; then args+=(--build-arg "NODE_VERSION=$VERSION"); fi
+          docker build --pull --no-cache "${args[@]}" --label "fr.pixelhorizons.inputs=$FINGERPRINT" --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" -f "$DOCKERFILE" -t "candidate:$TAG" .
+      - name: Smoke tests
+        if: steps.inputs.outputs.changed == 'true'
+        run: bash tests/smoke.sh "${{ matrix.tag }}" "${{ matrix.version }}"
+      - name: Trivy vulnerability report
+        if: steps.inputs.outputs.changed == 'true'
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: candidate:${{ matrix.tag }}
+          format: table
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+      - name: Save tested image
+        if: steps.inputs.outputs.changed == 'true'
+        run: docker save "candidate:${{ matrix.tag }}" | gzip > candidate.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: steps.inputs.outputs.changed == 'true'
+        with:
+          name: candidate-${{ matrix.tag }}
+          path: candidate.tar.gz
+          retention-days: 2
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-*
+          path: candidates
+      - name: Publish tested candidates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/kami4zei/pixelhorizons-yolks
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          shopt -s nullglob
+          for archive in candidates/candidate-*/candidate.tar.gz; do
+            tag=$(basename "$(dirname "$archive")")
+            tag=${tag#candidate-}
+            gzip -dc "$archive" | docker load
+            immutable="$tag-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            docker tag "candidate:$tag" "$IMAGE:$immutable"
+            docker push "$IMAGE:$immutable"
+            docker tag "candidate:$tag" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+  notify:
+    needs: [build, publish]
+    if: always() && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Discord notification
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$WEBHOOK" ]]; then echo "Discord webhook not configured"; exit 0; fi
+          payload=$(jq -n --arg content "PixelHorizons Yolks: build=$BUILD, publication=$PUBLISH. https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" '{content:$content,allowed_mentions:{parse:[]}}')
+          curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' --data "$payload" "$WEBHOOK"
