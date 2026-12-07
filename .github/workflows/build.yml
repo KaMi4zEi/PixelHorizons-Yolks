@@ -85,6 +85,9 @@ jobs:
       - name: Deployment integration tests
         if: steps.inputs.outputs.changed == 'true'
         run: bash tests/integration.sh "${{ matrix.tag }}"
+      - name: Native compilation and graceful shutdown
+        if: steps.inputs.outputs.changed == 'true'
+        run: bash tests/native-and-stop.sh "${{ matrix.tag }}"
       - name: Trivy vulnerability report
         if: steps.inputs.outputs.changed == 'true'
         uses: aquasecurity/trivy-action@0.33.1
