@@ -34,8 +34,13 @@ output=$(docker run --rm --user "$(id -u):$(id -g)" -v "$tmp:/home/container" \
     -e npm_config_nodedir=/usr/local -e npm_config_audit=false -e npm_config_fund=false "$image")
 grep -qx 42 <<< "$output"
 
-cid=$(docker run -d --user "$(id -u):$(id -g)" \
-    -e 'STARTUP=exec node -e "process.on('SIGINT',()=>{console.log('stopped');process.exit(0)}); console.log('ready');setInterval(()=>{},1000)"' "$image")
+cat > "$tmp/stop.js" <<'JS'
+process.on('SIGINT', () => { console.log('stopped'); process.exit(0); });
+console.log('ready');
+setInterval(() => {}, 1000);
+JS
+cid=$(docker run -d --user "$(id -u):$(id -g)" -v "$tmp:/home/container" \
+    -e 'STARTUP=exec node /home/container/stop.js' "$image")
 for i in $(seq 1 30); do
     if docker logs "$cid" 2>&1 | grep -qx ready; then break; fi
     sleep 1
