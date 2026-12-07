@@ -11,7 +11,6 @@ on:
     - cron: '37 3 * * 0'
 permissions:
   contents: read
-  packages: write
 concurrency:
   group: yolks-maintenance
   cancel-in-progress: false
@@ -93,7 +92,9 @@ jobs:
           severity: HIGH,CRITICAL
       - name: Save tested image
         if: steps.inputs.outputs.changed == 'true'
-        run: docker save "candidate:${{ matrix.tag }}" | gzip > candidate.tar.gz
+        run: |
+          set -o pipefail
+          docker save "candidate:${{ matrix.tag }}" | gzip > candidate.tar.gz
       - uses: actions/upload-artifact@v4
         if: steps.inputs.outputs.changed == 'true'
         with:
@@ -104,12 +105,18 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      published: ${{ steps.push.outputs.published }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: candidate-*
           path: candidates
       - name: Publish tested candidates
+        id: push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ghcr.io/kami4zei/pixelhorizons-yolks
@@ -117,7 +124,10 @@ jobs:
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           shopt -s nullglob
-          for archive in candidates/candidate-*/candidate.tar.gz; do
+          archives=(candidates/candidate-*/candidate.tar.gz)
+          echo "published=false" >> "$GITHUB_OUTPUT"
+          if (( ${#archives[@]} == 0 )); then echo 'No changed images'; exit 0; fi
+          for archive in "${archives[@]}"; do
             tag=$(basename "$(dirname "$archive")")
             tag=${tag#candidate-}
             gzip -dc "$archive" | docker load
@@ -127,9 +137,10 @@ jobs:
             docker tag "candidate:$tag" "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
+          echo "published=true" >> "$GITHUB_OUTPUT"
   notify:
     needs: [build, publish]
-    if: always() && needs.build.result != 'skipped'
+    if: always() && (needs.build.result == 'failure' || needs.publish.result == 'failure' || needs.publish.outputs.published == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Discord notification
