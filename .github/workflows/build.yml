@@ -1,5 +1,8 @@
 name: Build and publish Yolks
 on:
+  push:
+    branches: [development]
+    paths: ['.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -16,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: (github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch') || (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.YOLKS_AUTOMATION_ENABLED == 'true'))
+    if: (github.ref == 'refs/heads/development' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')) || (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.YOLKS_AUTOMATION_ENABLED == 'true'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
