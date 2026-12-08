@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 export GIT_TERMINAL_PROMPT=0
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_COUNT=4
 export GIT_CONFIG_KEY_0=credential.helper
 export GIT_CONFIG_VALUE_0=
