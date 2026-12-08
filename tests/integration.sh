@@ -71,16 +71,35 @@ run_project() {
     docker run --rm --user "$(id -u):$(id -g)" \
         -e HOME=/home/container -e "STARTUP=$startup" \
         -e AUTO_UPDATE=0 -e MAIN_FILE="${MAIN_FILE:-index.js}" \
-        -e NODE_PACKAGES= -e UNNODE_PACKAGES= -e NODE_ARGS= \
+        -e NODE_PACKAGES="${NODE_PACKAGES:-}" -e UNNODE_PACKAGES="${UNNODE_PACKAGES:-}" -e NODE_ARGS= \
         -e npm_config_audit=false -e npm_config_fund=false \
         -v "$tmp/project:/home/container" "$image"
 }
 output=$(run_project)
 grep -qx local-dependency-ok <<< "$output"
+test "$(grep -Fxc "Starting Node.js application..." <<< "$output")" = 1
+if grep -F "Starting Node.js application..." <<< "$startup"; then
+    echo "Startup marker must not appear literally in the echoed command" >&2
+    exit 1
+fi
 test -e "$tmp/project/node_modules/yolks-local-test"
 test -f "$tmp/project/package-lock.json"
 output=$(run_project)
 grep -qx local-dependency-ok <<< "$output"
+# Exercise package changes through the real startup command.
+output=$(NODE_PACKAGES=dayjs@1.11.23 run_project)
+test -d "$tmp/project/node_modules/dayjs"
+output=$(UNNODE_PACKAGES=dayjs run_project)
+test ! -d "$tmp/project/node_modules/dayjs"
+grep -qx local-dependency-ok <<< "$output"
+if MAIN_FILE=index.invalid run_project > "$tmp/invalid.log" 2>&1; then
+    echo "Expected unsupported extension to fail" >&2
+    exit 1
+fi
+if grep -Fxq "Starting Node.js application..." "$tmp/invalid.log"; then
+    echo "Invalid entrypoint must not emit the launch marker" >&2
+    exit 1
+fi
 # Exercise global fallback before installing any local TypeScript tools.
 printf 'const result: string = "global-typescript-ok"; console.log(result);\n' > "$tmp/project/index.ts"
 output=$(MAIN_FILE=index.ts run_project)
