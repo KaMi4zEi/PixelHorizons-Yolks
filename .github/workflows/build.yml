@@ -1,5 +1,5 @@
 name: Build and publish Yolks
-# DEV validation: retry after correcting @types/node version selection.
+# DEV validation: verify Debian package upgrades before publication.
 on:
   push:
     branches: [development]
