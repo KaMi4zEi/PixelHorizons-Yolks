@@ -107,16 +107,24 @@ jobs:
           exit-code: '1'
           severity: CRITICAL
           ignore-unfixed: true
+      - name: Record candidate status
+        env:
+          CHANGED: ${{ steps.inputs.outputs.changed }}
+        run: |
+          set -euo pipefail
+          case "$CHANGED" in true|false) printf '%s\n' "$CHANGED" > candidate-state.txt ;; *) exit 1 ;; esac
       - name: Save tested image
         if: steps.inputs.outputs.changed == 'true'
         run: |
           set -o pipefail
           docker save "candidate:${{ matrix.tag }}" | gzip > candidate.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.inputs.outputs.changed == 'true'
         with:
           name: candidate-${{ matrix.tag }}
-          path: candidate.tar.gz
+          path: |
+            candidate-state.txt
+            candidate.tar.gz
+          if-no-files-found: error
           retention-days: 2
   publish:
     needs: build
@@ -139,13 +147,30 @@ jobs:
           IMAGE: ghcr.io/kami4zei/pixelhorizons-yolks
         run: |
           set -euo pipefail
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           suffix=""
           if [[ "$GITHUB_REF" == refs/heads/development ]]; then suffix=-dev; fi
           shopt -s nullglob
-          archives=(candidates/candidate-*/candidate.tar.gz)
+          archives=()
           echo "published=false" >> "$GITHUB_OUTPUT"
+          for tag in nodejs_22 nodejs_24 nodejs_26 installer_git; do
+            dir="candidates/candidate-$tag"
+            state=$(cat "$dir/candidate-state.txt")
+            case "$state" in
+              true)
+                test -s "$dir/candidate.tar.gz"
+                archives+=("$dir/candidate.tar.gz")
+                ;;
+              false)
+                test ! -e "$dir/candidate.tar.gz"
+                ;;
+              *)
+                echo "Invalid candidate state for $tag" >&2
+                exit 1
+                ;;
+            esac
+          done
           if (( ${#archives[@]} == 0 )); then echo 'No changed images'; exit 0; fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for archive in "${archives[@]}"; do
             tag=$(basename "$(dirname "$archive")")
             tag=${tag#candidate-}
