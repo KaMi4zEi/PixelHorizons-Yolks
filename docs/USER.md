@@ -26,7 +26,7 @@ Renseignez GIT_ADDRESS (URL HTTPS directe, sans identifiants intégrés), BRANCH
 Déclarez de préférence les dépendances dans package.json. Ne placez pas de paramètres npm dans les champs de packages. NODE_ARGS est transmis après le fichier principal, pas comme options du moteur Node.js.
 
 ## JavaScript et TypeScript
-Les extensions .js, .mjs et .cjs sont exécutées avec Node.js. Les extensions .ts, .mts et .cts utilisent ts-node (local en priorité, sinon global). Les images corrigées prévoient TypeScript 5.9.3 et ts-node 10.9.2 globaux ; les tests de validation restent nécessaires. Une version locale récente du compilateur peut être incompatible avec ts-node ; déclarer des versions compatibles ou compiler vers JavaScript. Les fichiers .cts sont lancés sans --esm. Les autres extensions TypeScript utilisent --esm.
+Les extensions .js, .mjs et .cjs sont exécutées avec Node.js. Les extensions .ts, .mts et .cts utilisent ts-node (local en priorité, sinon global). Les images DEV du build n°6 intègrent TypeScript 5.9.3 et ts-node 10.9.2 globaux, testés sur les trois versions Node.js. Le choix local/global est également couvert par les tests CI. Une version locale récente du compilateur peut être incompatible avec ts-node ; déclarer des versions compatibles ou compiler vers JavaScript. Les fichiers .cts sont lancés sans --esm. Les autres extensions TypeScript utilisent --esm.
 
 ## Scripts d'installation npm
 npm 12 peut bloquer les scripts de dépendances non autorisées. Après examen du package, autorisez seulement les scripts nécessaires dans package.json :
