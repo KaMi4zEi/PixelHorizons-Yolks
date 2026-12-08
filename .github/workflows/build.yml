@@ -1,5 +1,5 @@
 name: Build and publish Yolks
-# DEV validation: verify Debian package upgrades before publication.
+# DEV publication: explicit approved commit message; ordinary pushes do not publish.
 on:
   push:
     branches: [development]
@@ -124,7 +124,7 @@ jobs:
           retention-days: 2
   publish:
     needs: build
-    if: (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)) || (github.ref == 'refs/heads/development' && (github.event_name == 'workflow_dispatch' && inputs.publish == true))
+    if: (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true)) || (github.ref == 'refs/heads/development' && ((github.event_name == 'workflow_dispatch' && inputs.publish == true) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish approved DEV images after validation build 5')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
