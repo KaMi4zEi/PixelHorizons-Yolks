@@ -42,6 +42,24 @@ if [[ "$tag" == installer_git ]]; then
     git -C "$tmp/source" commit -am update
     installer clone -e GIT_ADDRESS=/fixture
     grep -qx second "$tmp/clone/index.js"
+    printf 'preserve\n' > "$tmp/clone/keep.txt"
+    if installer clone -e GIT_ADDRESS=/different; then
+        echo "Expected mismatched origin to fail" >&2
+        exit 1
+    fi
+    if installer clone -e GIT_ADDRESS=/fixture -e BRANCH=alternate; then
+        echo "Expected mismatched branch to fail" >&2
+        exit 1
+    fi
+    grep -qx preserve "$tmp/clone/keep.txt"
+    # Simulate the root installer operating on an existing user-owned volume.
+    if [[ "$(id -u)" != 0 ]]; then
+        docker run --rm --user 0:0 -e GIT_ADDRESS=/fixture -e BRANCH=main \
+            -v "$tmp/clone:/mnt/server" -v "$tmp/source:/fixture:ro" \
+            -v "$PWD/scripts/install.sh:/install.sh:ro" "$image" bash /install.sh
+        grep -qx preserve "$tmp/clone/keep.txt"
+        test "$(stat -c '%u' "$tmp/clone/.git/FETCH_HEAD")" = "$(id -u)"
+    fi
     if installer occupied -e GIT_ADDRESS=/fixture; then
         echo "Expected non-empty directory to be rejected" >&2
         exit 1
@@ -64,13 +82,14 @@ cat > "$tmp/project/package.json" <<'JSON'
 {"name":"yolks-smoke-test","version":"1.0.0","private":true,"dependencies":{"yolks-local-test":"file:./dependency"}}
 JSON
 cat > "$tmp/project/index.js" <<'JS'
+if (process.env.ACCESS_TOKEN !== undefined) throw Error("Git token leaked into app environment");
 console.log(require("yolks-local-test"));
 JS
 startup=$(python3 -c 'import json; print(json.load(open("eggs/nodejs/generic.json"))["startup"])')
 run_project() {
     docker run --rm --user "$(id -u):$(id -g)" \
         -e HOME=/home/container -e "STARTUP=$startup" \
-        -e AUTO_UPDATE=0 -e MAIN_FILE="${MAIN_FILE:-index.js}" \
+        -e ACCESS_TOKEN=test-placeholder -e AUTO_UPDATE=0 -e MAIN_FILE="${MAIN_FILE:-index.js}" \
         -e NODE_PACKAGES="${NODE_PACKAGES:-}" -e UNNODE_PACKAGES="${UNNODE_PACKAGES:-}" -e NODE_ARGS= \
         -e npm_config_audit=false -e npm_config_fund=false \
         -v "$tmp/project:/home/container" "$image"
