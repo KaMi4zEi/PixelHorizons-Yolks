@@ -3,7 +3,7 @@ FROM node:${NODE_VERSION}-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends bash build-essential ca-certificates git iproute2 python3 tini tzdata && rm -rf /var/lib/apt/lists/*
 COPY scripts/update-npm.cjs /tmp/update-npm.cjs
 RUN node /tmp/update-npm.cjs && rm /tmp/update-npm.cjs
-RUN npm install --global --no-audit --no-fund typescript@5.9.3 ts-node@10.9.2 @types/node@${NODE_VERSION}
+RUN npm install --global --no-audit --no-fund typescript@5.9.3 ts-node@10.9.2 "@types/node@$(node -p 'process.versions.node.split(".")[0]')"
 ENV USER=container HOME=/home/container
 WORKDIR /home/container
 STOPSIGNAL SIGINT
