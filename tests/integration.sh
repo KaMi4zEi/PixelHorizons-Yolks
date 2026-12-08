@@ -81,6 +81,13 @@ test -e "$tmp/project/node_modules/yolks-local-test"
 test -f "$tmp/project/package-lock.json"
 output=$(run_project)
 grep -qx local-dependency-ok <<< "$output"
+# Exercise global fallback before installing any local TypeScript tools.
+printf 'const result: string = "global-typescript-ok"; console.log(result);\n' > "$tmp/project/index.ts"
+output=$(MAIN_FILE=index.ts run_project)
+grep -qx global-typescript-ok <<< "$output"
+printf 'const result: string = "global-typescript-cjs-ok"; console.log(result);\n' > "$tmp/project/index.cts"
+output=$(MAIN_FILE=index.cts run_project)
+grep -qx global-typescript-cjs-ok <<< "$output"
 # Exercise local TypeScript dependencies in both module modes.
 cat > "$tmp/project/package.json" <<'JSON'
 {"name":"yolks-typescript-test","version":"1.0.0","private":true,"type":"module","devDependencies":{"typescript":"5.9.3","ts-node":"10.9.2","@types/node":"^22.0.0"}}
