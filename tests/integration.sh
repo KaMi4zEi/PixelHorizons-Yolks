@@ -18,7 +18,7 @@ if [[ "$tag" == installer_git ]]; then
     git -C "$tmp/source" commit -am alternate
     git -C "$tmp/source" checkout main
 
-    mkdir -p "$tmp"/{manual,empty,clone,branch,occupied,failed}
+    mkdir -p "$tmp"/{manual,empty,clone,branch,occupied,failed,root-clone}
     printf 'preserve\n' > "$tmp/occupied/keep.txt"
     installer() {
         local target=$1
@@ -52,8 +52,21 @@ if [[ "$tag" == installer_git ]]; then
         exit 1
     fi
     grep -qx preserve "$tmp/clone/keep.txt"
-    # Simulate the root installer operating on an existing user-owned volume.
+    # Simulate root installation on new and existing user-owned volumes.
     if [[ "$(id -u)" != 0 ]]; then
+        output=$(docker run --rm --user 0:0 -e GIT_ADDRESS=/fixture -e BRANCH=main \
+            -v "$tmp/root-clone:/mnt/server" -v "$tmp/source:/fixture:ro" \
+            -v "$PWD/scripts/install.sh:/install.sh:ro" "$image" bash /install.sh)
+        grep -Fqx "Git installation effective UID $(id -u), GID $(id -g)." <<< "$output"
+        grep -qx second "$tmp/root-clone/index.js"
+        test -z "$(find "$tmp/root-clone" \
+            \( ! -uid "$(id -u)" -o ! -gid "$(id -g)" \) -print -quit)"
+        if docker run --rm --user 0:0 -e GIT_ADDRESS=/fixture \
+            -v "$tmp/source:/fixture:ro" -v "$PWD/scripts/install.sh:/install.sh:ro" \
+            "$image" bash -c 'mkdir -p /mnt/server; bash /install.sh'; then
+            echo "Expected root-owned volume to be rejected" >&2
+            exit 1
+        fi
         docker run --rm --user 0:0 -e GIT_ADDRESS=/fixture -e BRANCH=main \
             -v "$tmp/clone:/mnt/server" -v "$tmp/source:/fixture:ro" \
             -v "$PWD/scripts/install.sh:/install.sh:ro" "$image" bash /install.sh
