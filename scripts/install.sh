@@ -5,18 +5,20 @@ if [[ "${USER_UPLOAD:-0}" == 1 || "${USER_UPLOAD:-0}" == true || -z "${GIT_ADDRE
     echo "Manual deployment: no Git operation."
     exit 0
 fi
-# Wings may run the installer as root. Never process an existing Git
-# repository's user-controlled configuration with installer-root privileges.
-if [[ -d .git && "$(id -u)" == 0 ]]; then
+# Wings may run the installer as root. Drop privileges before any Git
+# operation, including the first clone. Never guess a volume owner.
+if [[ "$(id -u)" == 0 ]]; then
     owner_uid=$(stat -c '%u' /mnt/server)
     owner_gid=$(stat -c '%g' /mnt/server)
     if [[ "$owner_uid" == 0 ]]; then
-        echo "Cannot safely reinstall a root-owned Git repository; verify server ownership." >&2
+        echo "Cannot safely deploy Git to a root-owned volume; verify server ownership." >&2
         exit 1
     fi
+    printf 'Running Git installation as UID %s, GID %s.\n' "$owner_uid" "$owner_gid"
     export HOME=/mnt/server
     exec /usr/bin/setpriv --reuid "$owner_uid" --regid "$owner_gid" --clear-groups --no-new-privs /bin/bash -s -- < "$0"
 fi
+printf 'Git installation effective UID %s, GID %s.\n' "$(id -u)" "$(id -g)"
 url="$GIT_ADDRESS"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
